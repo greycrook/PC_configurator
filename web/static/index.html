@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PC Configurator — подбор комплектующих</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="logo">🖥️ <span>PC Configurator</span></div>
+    <div class="subtitle">подбор совместимой сборки по бюджету и пожеланиям</div>
+  </header>
+
+  <main>
+    <!-- Блок нейросети -->
+    <section class="card ai-card">
+      <h2>🤖 Подбор с помощью ИИ</h2>
+      <p class="hint">Опишите своими словами, какой компьютер вам нужен — нейросеть определит параметры и подберёт комплектующие из базы магазина.</p>
+      <div class="ai-row">
+        <textarea id="ai-description" rows="3" placeholder="Например: нужен игровой ПК за 120 000 рублей на AMD, 32 ГБ DDR5, видеокарта с 12 ГБ, SSD на 1 ТБ и белый корпус"></textarea>
+      </div>
+      <div class="ai-actions">
+        <button id="ai-run" class="btn btn-primary">Подобрать с помощью ИИ</button>
+        <button id="ai-clear" class="btn btn-ghost">Очистить</button>
+      </div>
+      <div id="ai-summary" class="ai-summary hidden"></div>
+    </section>
+
+    <!-- Ручная настройка -->
+    <section class="card">
+      <div class="card-head">
+        <h2>⚙️ Параметры сборки</h2>
+        <button id="toggle-form" class="btn btn-link">Свернуть</button>
+      </div>
+      <form id="build-form" class="form">
+        <div class="grid">
+          <label class="field">
+            <span>Бюджет, ₽</span>
+            <input type="number" id="f-budget" min="1" step="1000" value="100000" />
+          </label>
+
+          <label class="field check">
+            <input type="checkbox" id="f-need-gpu" checked />
+            <span>Нужна дискретная видеокарта</span>
+          </label>
+
+          <label class="field">
+            <span>Бренд процессора</span>
+            <select id="f-cpu-brand">
+              <option value="">Любой</option>
+              <option value="AMD">AMD</option>
+              <option value="INTEL">Intel</option>
+            </select>
+          </label>
+
+          <label class="field">
+            <span>Ядер CPU (желаемое)</span>
+            <input type="number" id="f-desired-cores" min="2" max="96" placeholder="—" />
+          </label>
+
+          <label class="field">
+            <span>Ядер CPU (обязательное)</span>
+            <input type="number" id="f-needed-cores" min="2" max="96" placeholder="—" />
+          </label>
+
+          <label class="field">
+            <span>Видеопамять, ГБ (желаемая)</span>
+            <select id="f-vram">
+              <option value="">Любая</option>
+              <option value="4">4</option>
+              <option value="6">6</option>
+              <option value="8">8</option>
+              <option value="12">12</option>
+              <option value="16">16</option>
+            </select>
+          </label>
+
+          <label class="field">
+            <span>RAM, общий объём (ГБ)</span>
+            <select id="f-ram-capacity">
+              <option value="">Любой</option>
+              <option value="8">8</option>
+              <option value="16">16</option>
+              <option value="32">32</option>
+              <option value="64">64</option>
+              <option value="128">128</option>
+            </select>
+          </label>
+
+          <label class="field">
+            <span>RAM, количество модулей</span>
+            <select id="f-ram-modules">
+              <option value="">Любое</option>
+              <option value="1">1</option>
+              <option value="2">2</option>
+              <option value="4">4</option>
+            </select>
+          </label>
+
+          <label class="field">
+            <span>RAM, тип</span>
+            <select id="f-ram-type">
+              <option value="">Любой</option>
+              <option value="4">DDR4</option>
+              <option value="5">DDR5</option>
+            </select>
+          </label>
+
+          <label class="field">
+            <span>Цвет корпуса</span>
+            <select id="f-case-color">
+              <option value="">Любой</option>
+              <option value="черный">Чёрный</option>
+              <option value="белый">Белый</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="drives">
+          <h3>Накопители</h3>
+          <div class="drive-row">
+            <span class="drive-label">NVMe SSD</span>
+            <label>кол-во <input type="number" id="f-nvme-count" min="0" max="6" value="1" /></label>
+            <label>объёмы, ГБ (через запятую) <input type="text" id="f-nvme-sizes" value="1024" placeholder="512,1024" /></label>
+          </div>
+          <div class="drive-row">
+            <span class="drive-label">SATA SSD</span>
+            <label>кол-во <input type="number" id="f-sata-count" min="0" max="6" value="0" /></label>
+            <label>объёмы, ГБ <input type="text" id="f-sata-sizes" value="" placeholder="512" /></label>
+          </div>
+          <div class="drive-row">
+            <span class="drive-label">HDD</span>
+            <label>кол-во <input type="number" id="f-hdd-count" min="0" max="6" value="0" /></label>
+            <label>объёмы, ГБ <input type="text" id="f-hdd-sizes" value="" placeholder="2048" /></label>
+          </div>
+        </div>
+
+        <div class="form-actions">
+          <button type="submit" id="build-run" class="btn btn-primary">Собрать</button>
+          <button type="button" id="form-reset" class="btn btn-ghost">Сбросить</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- Результат -->
+    <section id="result-section" class="card hidden">
+      <div class="result-head">
+        <h2>🛠️ Результат сборки</h2>
+        <div id="result-badge"></div>
+      </div>
+      <div id="result-meta" class="result-meta"></div>
+      <div id="unsatisfied" class="unsatisfied hidden"></div>
+      <div id="components" class="components"></div>
+    </section>
+  </main>
+
+  <div id="spinner" class="spinner hidden">
+    <div class="spinner-inner"></div>
+    <div id="spinner-text">Подбираю…</div>
+  </div>
+
+  <footer class="footer">
+    Иконки комплектующих — <a href="https://icons8.com" target="_blank" rel="noopener">Icons8</a>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

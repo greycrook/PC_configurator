@@ -602,26 +602,102 @@ def component_performance(component):
         return 0.0
 
 
-def calculate_score(cpu, gpu, total_price, budget, max_cpu_perf, max_gpu_perf):
-    cpu_score = (
-        component_performance(cpu) / max_cpu_perf
-        if max_cpu_perf > 0 else 0
-    )
+# ---------------------------------------------------------------------
+# Взвешенная оценка сборки.
+# Каждая категория комплектующих имеет свой вес в итоговой оценке.
+# Видеокарта и процессор имеют наибольший вес — они сильнее всего
+# определяют производительность. Сумма весов = 1.0.
+# ---------------------------------------------------------------------
+COMPONENT_WEIGHTS = {
+    "gpu": 0.35,          # видеокарта — игры, ИИ, рендер
+    "cpu": 0.25,          # процессор — общая производительность
+    "ram": 0.12,          # оперативная память — объём и частота
+    "nvme_ssd": 0.07,     # системный накопитель — скорость и объём
+    "cooler": 0.06,       # охлаждение — рассеиваемая мощность
+    "power_supply": 0.06, # блок питания — мощность и сертификат 80 PLUS
+    "case": 0.05,         # корпус — вместимость
+    "sata_ssd": 0.02,
+    "hdd": 0.02,
+}
 
-    if gpu is None:
-        performance_score = cpu_score
+
+def _clamp01(value):
+    if value is None:
+        return 0.0
+    return 0.0 if value < 0 else (1.0 if value > 1 else value)
+
+
+def ram_weight_value(ram):
+    """0..1: объём памяти (вес 0.6) + частота (вес 0.4)."""
+    capacity = _clamp01(num(ram, "total_capacity", 0) / 128.0)
+    frequency = _clamp01(num(ram, "frequency", 0) / 7600.0)
+    return 0.6 * capacity + 0.4 * frequency
+
+
+def storage_weight_value(drive):
+    """0..1: объём (0.5) + скорость чтения (0.5)."""
+    capacity = _clamp01(num(drive, "capacity", 0) / 8192.0)
+    speed = _clamp01(num(drive, "max_speed_read", 0) / 8000.0)
+    return 0.5 * capacity + 0.5 * speed
+
+
+def cooler_weight_value(cooler):
+    """0..1: рассеиваемая мощность."""
+    return _clamp01(num(cooler, "heat_dissipation", 0) / 400.0)
+
+
+def psu_weight_value(psu):
+    """0..1: мощность (0.5) + сертификат 80 PLUS (0.5)."""
+    power = _clamp01(num(psu, "power", 0) / 1600.0)
+    cert = norm(psu.get("standard_80_plus") or "")
+    if any(k in cert for k in ("gold", "platinum", "titanium")):
+        cert_score = 1.0
+    elif any(k in cert for k in ("bronze", "silver")):
+        cert_score = 0.6
     else:
-        gpu_score = (
-            component_performance(gpu) / max_gpu_perf
-            if max_gpu_perf > 0 else 0
-        )
+        cert_score = 0.3
+    return 0.5 * power + 0.5 * cert_score
 
-        # Игровой профиль: приоритет видеокарте.
-        performance_score = gpu_score * 0.70 + cpu_score * 0.30
+
+def case_weight_value(case):
+    """0..1: вместимость под длинную видеокарту."""
+    return _clamp01(num(case, "max_gpu_length", 0) / 450.0)
+
+
+def calculate_score(components, total_price, budget, max_cpu_perf, max_gpu_perf):
+    """Взвешенная оценка сборки: сумма (вес категории × нормированная ценность).
+
+    Комплектующие с большим весом (видеокарта, процессор) сильнее влияют
+    на итоговую оценку, поэтому сборки с более мощными GPU/CPU выбираются
+    в первую очередь. Бонус за использование бюджета — множитель.
+    """
+    weights = COMPONENT_WEIGHTS
+    score = 0.0
+
+    cpu = components["cpu"]
+    gpu = components.get("gpu")
+
+    if gpu is not None and max_gpu_perf > 0:
+        score += weights["gpu"] * (component_performance(gpu) / max_gpu_perf)
+    if max_cpu_perf > 0:
+        score += weights["cpu"] * (component_performance(cpu) / max_cpu_perf)
+
+    score += weights["ram"] * ram_weight_value(components["ram"])
+
+    for drive in components.get("nvme_ssd", []) or []:
+        score += weights["nvme_ssd"] * storage_weight_value(drive)
+    for drive in components.get("sata_ssd", []) or []:
+        score += weights["sata_ssd"] * storage_weight_value(drive)
+    for drive in components.get("hdd", []) or []:
+        score += weights["hdd"] * _clamp01(num(drive, "capacity", 0) / 32768.0)
+
+    score += weights["cooler"] * cooler_weight_value(components["cooler"])
+    score += weights["power_supply"] * psu_weight_value(components["power_supply"])
+    score += weights["case"] * case_weight_value(components["case"])
 
     # Небольшой бонус за эффективное использование бюджета.
     budget_usage = total_price / budget if budget else 0
-    return performance_score * (0.90 + 0.10 * budget_usage)
+    return score * (0.90 + 0.10 * budget_usage)
 
 
 # ---------------------------------------------------------------------
@@ -1398,22 +1474,6 @@ def build_pc(
                             )
                             stats["builds_evaluated"] += 1
 
-                            score = calculate_score(
-                                cpu,
-                                gpu,
-                                total_price,
-                                budget,
-                                max_cpu_perf,
-                                max_gpu_perf
-                            )
-
-                            # Небольшое предпочтение корпусу нужного цвета.
-                            if color_matches(
-                                case.get("color"),
-                                desired_case_color
-                            ):
-                                score *= 1.01
-
                             components = {
                                 "cpu": cpu,
                                 "gpu": gpu,
@@ -1426,6 +1486,21 @@ def build_pc(
                                 "nvme_ssd": nvme_drives,
                                 "hdd": hdd_drives
                             }
+
+                            score = calculate_score(
+                                components,
+                                total_price,
+                                budget,
+                                max_cpu_perf,
+                                max_gpu_perf
+                            )
+
+                            # Небольшое предпочтение корпусу нужного цвета.
+                            if color_matches(
+                                case.get("color"),
+                                desired_case_color
+                            ):
+                                score *= 1.01
 
                             candidate_build = {
                                 "components": components,

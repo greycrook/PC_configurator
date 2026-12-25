@@ -336,10 +336,22 @@ def capacities_match(actual_capacity, required_capacity):
     except (TypeError, ValueError):
         return False
 
-    equivalent_groups = ({120,128}, {240, 256}, {500, 512}, {1000,1024})
     if actual == required:
         return True
-    return any(actual in group and required in group for group in equivalent_groups)
+
+    equivalent_groups = ({120,128}, {240, 256}, {500, 512}, {1000,1024})
+    if any(actual in group and required in group for group in equivalent_groups):
+        return True
+
+    # Общий случай для крупных накопителей: «человеческие» значения
+    # (16000 ГБ = 16 ТБ) против двоичных (16384 ГБ = 16 ТиБ).
+    # Считаем эквивалентными при разнице не более 3 %.
+    if actual > 0 and required > 0:
+        diff = abs(actual - required) / float(actual)
+        if diff <= 0.03:
+            return True
+
+    return False
 
 
 def get_drive_candidates(drives, count, required_sizes=None):

@@ -127,10 +127,55 @@ function parseSizes(text) {
   return s.split(/[,\s]+/).map(Number).filter((n) => !Number.isNaN(n) && n > 0);
 }
 
+// Приводит «человеческий» объём к ближайшему «красивому» значению.
+// Пользователь пишет 500 / 1000 / 16000, а в базе 512 / 1024 / 16384 и т.п.
+function snapSize(gb, isHdd) {
+  if (!gb || gb <= 0) return gb;
+  const ssdCandidates = [128, 240, 256, 480, 500, 512, 960, 1000, 1024, 2000, 2048, 4000, 4096, 8000, 8192];
+  const hddCandidates = [1024, 2048, 3072, 4096, 5120, 6144, 8192, 10240, 12288, 14336, 16384, 18432, 20480, 22528, 24576, 26624, 28672, 30720, 32768];
+  const candidates = isHdd ? hddCandidates : ssdCandidates;
+  let best = gb, bestDist = Infinity;
+  for (const c of candidates) {
+    const d = Math.abs(c - gb);
+    if (d < bestDist) { bestDist = d; best = c; }
+  }
+  return bestDist <= gb * 0.12 ? best : gb;
+}
+
+// Двусторонняя синхронизация «кол-во» и «объёмы»:
+// ввёл объёмы через запятую → подтянулось количество;
+// изменил количество → добавились/убрались значения объёмов.
+function wireDrive(type, defaultGb) {
+  const countEl = $(`f-${type}-count`);
+  const sizesEl = $(`f-${type}-sizes`);
+  const isHdd = type === "hdd";
+
+  sizesEl.addEventListener("change", () => {
+    const sizes = parseSizes(sizesEl.value).map((n) => snapSize(n, isHdd));
+    sizesEl.value = sizes.join(", ");
+    countEl.value = sizes.length;
+  });
+
+  countEl.addEventListener("change", () => {
+    let count = parseInt(countEl.value || "0", 10);
+    if (Number.isNaN(count)) count = 0;
+    if (count < 0) { count = 0; countEl.value = 0; }
+    if (count > 6) { count = 6; countEl.value = 6; }
+    const current = parseSizes(sizesEl.value);
+    if (count === current.length) return;
+    if (count > current.length) {
+      while (current.length < count) current.push(defaultGb);
+    } else {
+      current.length = count;
+    }
+    sizesEl.value = current.join(", ");
+  });
+}
+
 function collectForm() {
-  const nvmeSizes = parseSizes($("f-nvme-sizes").value);
-  const sataSizes = parseSizes($("f-sata-sizes").value);
-  const hddSizes = parseSizes($("f-hdd-sizes").value);
+  const nvmeSizes = parseSizes($("f-nvme-sizes").value).map((n) => snapSize(n, false));
+  const sataSizes = parseSizes($("f-sata-sizes").value).map((n) => snapSize(n, false));
+  const hddSizes = parseSizes($("f-hdd-sizes").value).map((n) => snapSize(n, true));
   const nvmeCount = parseInt($("f-nvme-count").value || "0", 10);
   const sataCount = parseInt($("f-sata-count").value || "0", 10);
   const hddCount = parseInt($("f-hdd-count").value || "0", 10);
@@ -357,6 +402,10 @@ function resetForm() {
 
 document.addEventListener("DOMContentLoaded", () => {
   resetForm();
+
+  wireDrive("nvme", 1024);
+  wireDrive("sata", 512);
+  wireDrive("hdd", 2048);
 
   $("build-form").addEventListener("submit", (e) => {
     e.preventDefault();
